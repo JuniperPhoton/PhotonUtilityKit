@@ -63,7 +63,7 @@ public struct ScrollViewBridge<ContentView: View>: UIViewRepresentable {
     }
     
     public func makeUIView(context: Context) -> some UIView {
-        let scrollView = UIScrollView()
+        let scrollView = BridgeScrollView()
         scrollView.delegate = context.coordinator
         
         var frame = CGRect(x: 0, y: 0, width: scrollViewSize.width, height: scrollViewSize.height)
@@ -105,6 +105,14 @@ public struct ScrollViewBridge<ContentView: View>: UIViewRepresentable {
             controller?.zoomScaleFactor = scale
         }
         
+        // SwiftUI animates this view's frame by setting a new frame on every display frame, without any
+        // Core Animation animation. Refit the content on each of those layout passes so it tracks the frame;
+        // a single refit in updateUIView or via the controller would jump straight to the final size.
+        scrollView.onBoundsSizeChanged = { [weak scrollView] size in
+            guard let scrollView = scrollView else { return }
+            context.coordinator.centerViewOnNewSize(scrollView, scrollViewSize: size, animated: false)
+        }
+        
         return scrollView
     }
     
@@ -119,16 +127,48 @@ public struct ScrollViewBridge<ContentView: View>: UIViewRepresentable {
     }
 }
 
+/// Reports bounds size changes from layout, which is where SwiftUI's frame animation steps arrive.
+final class BridgeScrollView: UIScrollView {
+    var onBoundsSizeChanged: ((CGSize) -> Void)? = nil
+    
+    private var lastBoundsSize: CGSize = .zero
+    
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        
+        let size = bounds.size
+        guard size != lastBoundsSize, size.width > 0, size.height > 0 else {
+            return
+        }
+        
+        // The first layout only sizes the view to the frame made in makeUIView, which is already fitted.
+        let isFirstLayout = lastBoundsSize == .zero
+        lastBoundsSize = size
+        
+        if !isFirstLayout {
+            onBoundsSizeChanged?(size)
+        }
+    }
+}
+
 public class ScrollViewBridgeCoordinator: NSObject, UIScrollViewDelegate {
     var actualContentAspectRatio: CGSize = .zero
     var maxScale: CGFloat = 3.0
     var onZoomed: ((CGFloat) -> Void)? = nil
+    
+    /// Whether ``centerViewOnNewSize(_:scrollViewSize:animated:)`` is changing the zoom scale.
+    private var isRefitting = false
     
     public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
         return scrollView.subviews.first
     }
     
     public func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        if isRefitting {
+            onZoomed?(scrollView.zoomScale)
+            return
+        }
+        
         // To get better snap-to-edge experience,
         // we adjust the scrollView's content insets each time we scroll.
         centerView(scrollView)
@@ -188,8 +228,14 @@ public class ScrollViewBridgeCoordinator: NSObject, UIScrollViewDelegate {
         let insets = UIEdgeInsets(top: offsetY, left: offsetX, bottom: offsetY, right: offsetX)
         
         let action = {
+            // Setting zoomScale calls scrollViewDidZoom, whose centerView starts its own 0.2s inset
+            // animation against the scroll view's current bounds; skip it, the insets are set right below.
+            self.isRefitting = true
             scrollView.zoomScale = minScale
+            self.isRefitting = false
             scrollView.contentInset = insets
+            // Changing the insets doesn't move the content; set the offset that centers it.
+            scrollView.contentOffset = CGPoint(x: -insets.left, y: -insets.top)
         }
         
         if animated {
