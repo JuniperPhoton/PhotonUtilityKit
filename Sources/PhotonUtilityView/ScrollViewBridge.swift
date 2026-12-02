@@ -63,7 +63,7 @@ public struct ScrollViewBridge<ContentView: View>: UIViewRepresentable {
     }
     
     public func makeUIView(context: Context) -> some UIView {
-        let scrollView = BridgeScrollView()
+        let scrollView = BridgeScrollView(fittedSize: scrollViewSize)
         scrollView.delegate = context.coordinator
         
         var frame = CGRect(x: 0, y: 0, width: scrollViewSize.width, height: scrollViewSize.height)
@@ -131,7 +131,19 @@ public struct ScrollViewBridge<ContentView: View>: UIViewRepresentable {
 final class BridgeScrollView: UIScrollView {
     var onBoundsSizeChanged: ((CGSize) -> Void)? = nil
     
-    private var lastBoundsSize: CGSize = .zero
+    /// The size the content was last fitted to. It starts as the size given to makeUIView, so the first
+    /// layout refits only if the view is laid out at a different size, which happens when the
+    /// `GeometryReader` reports a size that is not final yet when the view is made.
+    private var lastBoundsSize: CGSize
+    
+    init(fittedSize: CGSize) {
+        self.lastBoundsSize = fittedSize
+        super.init(frame: .zero)
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
     
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -141,13 +153,8 @@ final class BridgeScrollView: UIScrollView {
             return
         }
         
-        // The first layout only sizes the view to the frame made in makeUIView, which is already fitted.
-        let isFirstLayout = lastBoundsSize == .zero
         lastBoundsSize = size
-        
-        if !isFirstLayout {
-            onBoundsSizeChanged?(size)
-        }
+        onBoundsSizeChanged?(size)
     }
 }
 
