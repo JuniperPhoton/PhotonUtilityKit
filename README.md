@@ -52,7 +52,7 @@ Reusable SwiftUI components built on top of `PhotonUtility`:
 - `FullscreenPresentation` — present arbitrary fullscreen content over a root view with custom transitions.
 - `AppSegmentTabBar` — customizable segmented tab bar.
 - `ActionButton`, `AnimatedNumberView`, `IndicatorView`, `MenuPicker`, `BottomSheet`, `StickyHeaderFooterScrollView`, `UnevenRoundedRectangle` and more.
-- Platform bridges: `UIPageView` (iOS), `NSPageView` (macOS), `BridgedPageView`, `ScrollViewBridge`, and text view compatibility wrappers.
+- Platform bridges: `UIPageView` (iOS), `NSPageView` (macOS), `BridgedPageView`, and text view compatibility wrappers.
 
 ### PhotonLegacyCompat
 

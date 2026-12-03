@@ -43,8 +43,7 @@ func generateAllCatagories() -> [CatalogyPage] {
                          .tips,
                          .toast,
                          .appSegmentTabBar,
-                         .fullscreenContent,
-                         .scrollViewBridge
+                         .fullscreenContent
                      ]),
         CatalogyPage(.utility, [.screenshot]),
         CatalogyPage(.utilityTools, [.iconGenerator]),
