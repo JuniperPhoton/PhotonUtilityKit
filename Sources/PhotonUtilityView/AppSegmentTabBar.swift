@@ -142,41 +142,16 @@ public struct TextAppSegmentTabBar<T: Hashable, S: Shape, BackgroundStyle: Shape
     }
 }
 
-class FrameState<T: Hashable>: ObservableObject {
-    @Published var selectedCapsuleFrame: CGRect = .zero
-    
-    var relativeX: CGFloat {
-        return selectedCapsuleFrame.minX - contentFrame.minX
-    }
-    
-    var relativeY: CGFloat {
-        return selectedCapsuleFrame.minY - contentFrame.minY
-    }
-    
-    private(set) var contentFrame: CGRect = .zero
-    private var itemFrames: [T: CGRect] = [:]
-    
-    func updateContentFrame(rect: CGRect) {
-        self.contentFrame = rect
-    }
-    
-    func updateItemFrame(item: T, frame: CGRect) {
-        self.itemFrames[item] = frame
-    }
-    
-    func updateSelectedFrame(item: T) {
-        let itemFrame = itemFrames[item]
-        if selectedCapsuleFrame != itemFrame {
-            self.selectedCapsuleFrame = itemFrame ?? .zero
-        }
+/// Carries the bounds of the selected item up to the container, which draws the selection indicator behind it.
+private struct SelectedItemAnchorKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }
 
-private let nameSpaceName = "AppSegmentTabBar"
-
 public struct AppSegmentTabBar<T: Hashable, V: View, S: Shape, BackgroundStyle: ShapeStyle>: View {
     @Environment(\.appSegmentTabBarUsesLiquidGlass) private var appSegmentTabBarUsesLiquidGlass
-    @StateObject private var frameState = FrameState<T>()
     
     let selection: Binding<T>
     let sources: [T]
@@ -226,14 +201,13 @@ public struct AppSegmentTabBar<T: Hashable, V: View, S: Shape, BackgroundStyle: 
                 .scrollViewClipDisabledIfAvailable(enabled: scrollClipDisabled)
                 .onChange(of: selection.wrappedValue) { newValue in
                     DispatchQueue.main.async {
-                        self.autoScrollState.rect = frameState.selectedCapsuleFrame
                         self.autoScrollState.value = newValue
                     }
                 }
             } else {
                 content
             }
-        }.coordinateSpace(name: "AppSegmentTabBar")
+        }
     }
     
     @ViewBuilder
@@ -248,56 +222,41 @@ public struct AppSegmentTabBar<T: Hashable, V: View, S: Shape, BackgroundStyle: 
                     .runIf(condition: keyboardShortcut != nil) { v in
                         v.keyboardShortcut(keyboardShortcut!(item))
                     }
-                    .listenFrameChanged(coordinateSpace: .named(nameSpaceName)) { rect in
-                        frameState.updateItemFrame(item: item, frame: rect)
-                        
-                        if selection.wrappedValue == item {
-                            frameState.updateSelectedFrame(item: item)
-                        }
-                    }
-                    .onChange(of: selection.wrappedValue) { newValue in
-                        withTransaction(selection.transaction) {
-                            frameState.updateSelectedFrame(item: newValue)
-                        }
+                    .anchorPreference(key: SelectedItemAnchorKey.self, value: .bounds) {
+                        selection.wrappedValue == item ? $0 : nil
                     }
                     .id(item)
             }
         }.padding(.horizontal, horizontalInset)
             .padding((backgroundStyle as? Color) == .clear ? 0 : 3)
-            .background(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
+            .backgroundPreferenceValue(SelectedItemAnchorKey.self) { anchor in
+                ZStack {
                     shape.fill(backgroundStyle)
                     
-                    if !frameState.selectedCapsuleFrame.isEmpty {
-                        if appSegmentTabBarUsesLiquidGlass,
-                           #available(iOS 26, macOS 26, *) {
-                            Text("Item")
-                                .opacity(0)
-                                .frame(
-                                    width: frameState.selectedCapsuleFrame.width,
-                                    height: frameState.selectedCapsuleFrame.height
-                                )
-                                .glassEffect(.regular.tint(foregroundColor), in: shape)
-                                .offset(
-                                    x: frameState.relativeX,
-                                    y: frameState.relativeY
-                                )
-                        } else {
-                            shape.fill(foregroundColor).frame(
-                                width: frameState.selectedCapsuleFrame.width,
-                                height: frameState.selectedCapsuleFrame.height
-                            )
-                            .offset(
-                                x: frameState.relativeX,
-                                y: frameState.relativeY
-                            )
+                    if let anchor {
+                        GeometryReader { geo in
+                            selectionIndicator(rect: geo[anchor])
+                                .animation(.default, value: selection.wrappedValue)
                         }
                     }
                 }
             }
-            .listenFrameChanged(coordinateSpace: .named(nameSpaceName)) { rect in
-                frameState.updateContentFrame(rect: rect)
-            }
+    }
+    
+    @ViewBuilder
+    private func selectionIndicator(rect: CGRect) -> some View {
+        if appSegmentTabBarUsesLiquidGlass,
+           #available(iOS 26, macOS 26, *) {
+            Text("Item")
+                .opacity(0)
+                .frame(width: rect.width, height: rect.height)
+                .glassEffect(.regular.tint(foregroundColor), in: shape)
+                .offset(x: rect.minX, y: rect.minY)
+        } else {
+            shape.fill(foregroundColor)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+        }
     }
 }
 
@@ -328,9 +287,6 @@ class AutoScrollState<T>: ObservableObject where T: Equatable & Hashable {
         }
     }
     
-    /// The visible rect to scroll to.
-    @Published var rect: CGRect
-    
     private let values: [T]
     
     var anotherNextItemToScrollTo: T? {
@@ -344,7 +300,6 @@ class AutoScrollState<T>: ObservableObject where T: Equatable & Hashable {
     init(value: T?, in values: [T]) {
         self.value = value
         self.values = values
-        self.rect = .zero
     }
 }
 
